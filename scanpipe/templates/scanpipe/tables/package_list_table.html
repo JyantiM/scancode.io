@@ -1,0 +1,69 @@
+{% load humanize %}
+<div id="list-table-container">
+  <table class="table is-bordered is-striped is-narrow is-hoverable is-fullwidth is-rounded-table">
+    {% include 'scanpipe/includes/list_view_thead.html' with select_all=True %}
+    <tbody>
+      {% for package in object_list %}
+        <tr class="break-word">
+          <td class="p-2">
+            <input type="checkbox" class="select-row" value="{{ package.uuid }}">
+          </td>
+          <td style="min-width: 500px;" title="{{ package.package_uid }}">
+            {# CAUTION: Avoid relying on get_absolute_url to prevent unnecessary query triggers #}
+            <a href="{% url 'package_detail' project.slug package.uuid %}">{{ package.package_url }}</a>
+            {% if package.is_vulnerable %}
+              <a href="{% url 'package_detail' project.slug package.uuid %}#vulnerabilities">
+                <i class="fa-solid fa-bug fa-sm has-text-danger" title="Vulnerabilities"></i>
+              </a>
+            {% endif %}
+            {% if package.has_compliance_alert %}
+              <a href="{% url 'package_detail' project.slug package.uuid %}#terms">
+                <i class="fa-solid fa-scale-balanced fa-sm has-text-danger" title="License Compliance Error"></i>
+              </a>
+            {% endif %}
+            {% if package.tag %}
+              <div>
+                <a href="?tag={{ package.tag }}" class="tag is-info is-light is-small">{{ package.tag }}</a>
+              </div>
+            {% endif %}
+          </td>
+          <td style="min-width: 300px; max-width: 400px;">
+            <a href="?declared_license_expression={{ package.declared_license_expression }}" class="is-black-link">
+              {{ package.declared_license_expression }}
+            </a>
+          </td>
+          <td>
+            {% if package.compliance_alert %}
+              <a href="?compliance_alert={{ package.compliance_alert }}">
+                {% include 'scanpipe/includes/compliance_alert_tag.html' with compliance_alert=package.compliance_alert only %}
+              </a>
+            {% endif %}
+          </td>
+          <td title="{{ package.copyright }}">
+            {{ package.copyright|truncatechars:150|linebreaksbr }}
+          </td>
+          <td>
+            <a href="?primary_language={{ package.primary_language }}" class="is-black-link">{{ package.primary_language }}</a>
+          </td>
+          <td>
+            {% if package.resources_count %}
+              <a href="{% url 'package_detail' project.slug package.uuid %}#resources" class="button is-small is-fullwidth">
+                View {{ package.resources_count|intcomma }} resources
+              </a>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr>
+          <td colspan="42" class="has-text-centered p-3">
+            No Packages found. <a href="?">Clear search and filters</a>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if is_paginated %}
+    {% include 'scanpipe/includes/pagination.html' with page_obj=page_obj %}
+  {% endif %}
+</div>

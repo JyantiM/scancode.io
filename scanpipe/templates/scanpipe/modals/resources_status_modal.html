@@ -1,0 +1,43 @@
+<div class="modal" id="modal-resources-status">
+  <div class="modal-background"></div>
+  <div class="modal-card">
+    <header class="modal-card-head">
+      <p class="modal-card-title">Update status for selected resources</p>
+      <button class="delete" aria-label="close"></button>
+    </header>
+    <form
+      action="{% url 'project_resources_action' project.slug %}"
+      method="post"
+      id="resources-status-form"
+      hx-post="{% url 'project_resources_action' project.slug %}"
+      hx-target="#list-table-container"
+      hx-swap="outerHTML"
+    >{% csrf_token %}
+      <section class="modal-card-body">
+        <div class="field">
+          <label class="label" for="{{ status_form.status.id_for_label }}">{{ status_form.status.label }}</label>
+          <div class="control">
+            <div class="select">
+              {{ status_form.status }}
+            </div>
+          </div>
+        </div>
+        <div class="field is-hidden" id="custom-status-field">
+          <label class="label" for="{{ status_form.custom_status.id_for_label }}">{{ status_form.custom_status.label }}</label>
+          <div class="control">
+            {{ status_form.custom_status }}
+          </div>
+        </div>
+        {% include "scanpipe/modals/includes/select_across_field.html" with form=status_form object_label="resources" %}
+      </section>
+      <input type="hidden" name="{{ status_form.url_query.html_name }}" value="{{ request.GET.urlencode }}">
+      <input type="hidden" name="action" value="update_status">
+      <footer class="modal-card-foot is-justify-content-flex-end">
+        <div class="buttons">
+          <button class="button has-text-weight-semibold" type="reset">Cancel</button>
+          <button class="button is-link is-no-close" type="button" data-action-trigger="resources-status">Apply</button>
+        </div>
+      </footer>
+    </form>
+  </div>
+</div>

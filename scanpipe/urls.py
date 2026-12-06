@@ -36,6 +36,11 @@ urlpatterns = [
         name="resource_diff",
     ),
     path(
+        "project/<slug:slug>/resources/action/",
+        views.CodebaseResourceActionView.as_view(),
+        name="project_resources_action",
+    ),
+    path(
         "project/<slug:slug>/resources/<path:path>/",
         views.CodebaseResourceDetailsView.as_view(),
         name="resource_detail",
@@ -46,6 +51,11 @@ urlpatterns = [
         name="project_resources",
     ),
     path(
+        "project/<slug:slug>/packages/action/",
+        views.DiscoveredPackageActionView.as_view(),
+        name="project_packages_action",
+    ),
+    path(
         "project/<slug:slug>/packages/<uuid:uuid>/purldb_tab/",
         views.DiscoveredPackagePurlDBTabView.as_view(),
         name="package_purldb_tab",
@@ -54,6 +64,11 @@ urlpatterns = [
         "project/<slug:slug>/packages/<uuid:uuid>/",
         views.DiscoveredPackageDetailsView.as_view(),
         name="package_detail",
+    ),
+    path(
+        "project/<slug:slug>/license_detections/action/",
+        views.DiscoveredLicenseActionView.as_view(),
+        name="project_licenses_action",
     ),
     path(
         "project/<slug:slug>/license_detections/<slug:identifier>/",

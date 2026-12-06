@@ -1,5 +1,5 @@
 {% load humanize %}
-<div id="pagination-header" class="is-flex is-justify-content-space-between">
+<div id="pagination-header" class="is-flex is-justify-content-space-between"{% if hx_swap_oob %} hx-swap-oob="outerHTML"{% endif %}>
   {% if not hide_results_count %}
     <div>
       {% block paginator_count %}

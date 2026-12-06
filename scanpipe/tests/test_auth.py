@@ -183,6 +183,9 @@ class ScanCodeIOAuthTest(TestCase):
             ("project_execute_pipelines", [a_uuid]),
             ("project_stop_pipeline", [a_uuid, a_uuid]),
             ("project_delete_pipeline", [a_uuid, a_uuid]),
+            ("project_resources_action", [a_uuid]),
+            ("project_packages_action", [a_uuid]),
+            ("project_licenses_action", [a_uuid]),
         ]
 
         for viewname, args in post_only_views:

@@ -1,0 +1,35 @@
+<div class="modal" id="modal-packages-tag">
+  <div class="modal-background"></div>
+  <div class="modal-card">
+    <header class="modal-card-head">
+      <p class="modal-card-title">Update tag for selected packages</p>
+      <button class="delete" aria-label="close"></button>
+    </header>
+    <form
+      action="{% url 'project_packages_action' project.slug %}"
+      method="post"
+      id="packages-tag-form"
+      hx-post="{% url 'project_packages_action' project.slug %}"
+      hx-target="#list-table-container"
+      hx-swap="outerHTML"
+    >{% csrf_token %}
+      <section class="modal-card-body">
+        <div class="field">
+          <label class="label" for="{{ tag_form.tag.id_for_label }}">{{ tag_form.tag.label }}</label>
+          <div class="control">
+            {{ tag_form.tag }}
+          </div>
+        </div>
+        {% include "scanpipe/modals/includes/select_across_field.html" with form=tag_form object_label="packages" %}
+      </section>
+      <input type="hidden" name="{{ tag_form.url_query.html_name }}" value="{{ request.GET.urlencode }}">
+      <input type="hidden" name="action" value="update_tag">
+      <footer class="modal-card-foot is-justify-content-flex-end">
+        <div class="buttons">
+          <button class="button has-text-weight-semibold" type="reset">Cancel</button>
+          <button class="button is-link is-no-close" type="button" data-action-trigger="packages-tag">Apply</button>
+        </div>
+      </footer>
+    </form>
+  </div>
+</div>

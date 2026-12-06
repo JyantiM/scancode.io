@@ -1,0 +1,5 @@
+{% include table_template_name %}
+{% include 'scanpipe/includes/pagination_header.html' with hx_swap_oob=True %}
+<div id="messages-container" class="mx-5 mb-2" hx-swap-oob="innerHTML">
+  {% include 'scanpipe/includes/messages.html' %}
+</div>

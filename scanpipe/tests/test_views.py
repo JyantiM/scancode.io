@@ -42,6 +42,7 @@ from scanpipe.forms import BaseProjectActionForm
 from scanpipe.models import CodebaseRelation
 from scanpipe.models import CodebaseResource
 from scanpipe.models import DiscoveredDependency
+from scanpipe.models import DiscoveredLicense
 from scanpipe.models import DiscoveredPackage
 from scanpipe.models import Project
 from scanpipe.pipes import make_relation
@@ -2127,3 +2128,320 @@ class ScanPipeViewsTest(TestCase):
         self.assertEqual(2, response.context["page_obj"].number)
         self.assertFalse(response.context["page_obj"].has_next())
         self.assertTrue(response.context["page_obj"].has_previous())
+
+    def test_scanpipe_views_finding_lists_include_selection_checkboxes(self):
+        resource = make_resource_file(self.project1, "file1.ext")
+        package = make_package(self.project1, "pkg:pypi/sample@1.0.0")
+        license_detection = DiscoveredLicense.objects.create(
+            project=self.project1,
+            identifier="mit-1234",
+            license_expression="mit",
+            license_expression_spdx="MIT",
+            detection_count=1,
+        )
+
+        checks = [
+            (
+                reverse("project_resources", args=[self.project1.slug]),
+                f'<input type="checkbox" class="select-row" value="{resource.pk}">',
+            ),
+            (
+                reverse("project_packages", args=[self.project1.slug]),
+                f'<input type="checkbox" class="select-row" value="{package.uuid}">',
+            ),
+            (
+                reverse("project_licenses", args=[self.project1.slug]),
+                (
+                    '<input type="checkbox" class="select-row" '
+                    f'value="{license_detection.pk}">'
+                ),
+            ),
+        ]
+
+        for url, row_checkbox_html in checks:
+            response = self.client.get(url)
+            self.assertEqual(200, response.status_code)
+            self.assertContains(
+                response, '<input type="checkbox" id="select-all">', html=True
+            )
+            self.assertContains(response, row_checkbox_html, html=True)
+            self.assertContains(response, 'id="list-actions-dropdown"')
+
+    def test_project_licenses_export_json(self):
+        DiscoveredLicense.objects.create(
+            project=self.project1,
+            identifier="mit-1234",
+            license_expression="mit",
+            license_expression_spdx="MIT",
+            detection_count=2,
+            is_license_clue=True,
+            needs_review=True,
+        )
+
+        url = reverse("project_licenses", args=[self.project1.slug])
+        response = self.client.get(url + "?export_json=True")
+
+        self.assertIsInstance(response, FileResponse)
+        self.assertEqual("application/json", response.get("Content-Type"))
+
+        file_content = b"".join(response.streaming_content).decode("utf-8")
+        json_data = json.loads(file_content)
+        self.assertEqual(1, len(json_data))
+        self.assertEqual("mit-1234", json_data[0]["identifier"])
+        self.assertTrue(json_data[0]["is_license_clue"])
+        self.assertTrue(json_data[0]["needs_review"])
+
+    def test_scanpipe_views_resource_batch_actions_validation(self):
+        url = reverse("project_resources_action", args=[self.project1.slug])
+        self.assertEqual(405, self.client.get(url).status_code)
+        self.assertEqual(404, self.client.post(url).status_code)
+        self.assertEqual(404, self.client.post(url, data={"action": "bad"}).status_code)
+        self.assertEqual(
+            404,
+            self.client.post(url, data={"action": "update_status"}).status_code,
+        )
+        self.assertEqual(
+            404,
+            self.client.post(
+                url,
+                data={
+                    "action": "update_status",
+                    "selected_ids": "not-an-int",
+                    "status-status": "reviewed",
+                },
+            ).status_code,
+        )
+
+    def test_scanpipe_views_resource_batch_update_status_and_htmx(self):
+        r1 = make_resource_file(self.project1, "a.py", status="requires-review")
+        r2 = make_resource_file(self.project1, "b.py", status="requires-review")
+        other_project = make_project()
+        r_other = make_resource_file(other_project, "c.py", status="requires-review")
+
+        url = reverse("project_resources_action", args=[self.project1.slug])
+        data = {
+            "action": "update_status",
+            "selected_ids": f"{r1.pk},{r_other.pk}",
+            "status-status": "reviewed",
+            "status-url_query": "status=requires-review",
+        }
+        response = self.client.post(url, data=data, follow=True)
+        expected_redirect = (
+            reverse("project_resources", args=[self.project1.slug])
+            + "?status=requires-review"
+        )
+        self.assertRedirects(response, expected_redirect)
+        self.assertContains(response, "1 codebase resource updated.")
+
+        r1.refresh_from_db()
+        r2.refresh_from_db()
+        r_other.refresh_from_db()
+        self.assertEqual("reviewed", r1.status)
+        self.assertEqual("requires-review", r2.status)
+        self.assertEqual("requires-review", r_other.status)
+
+        htmx_data = {
+            "action": "update_status",
+            "selected_ids": f"{r2.pk}",
+            "status-status": "ignored-not-in-package",
+            "status-url_query": "status=requires-review",
+        }
+        response = self.client.post(url, data=htmx_data, HTTP_HX_REQUEST="true")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("closeModals", response.headers.get("HX-Trigger"))
+        self.assertContains(response, 'id="list-table-container"')
+        self.assertContains(response, 'id="pagination-header"')
+        self.assertContains(response, 'id="messages-container"')
+        self.assertContains(response, "1 codebase resource updated.")
+        self.assertContains(response, "No Resources found.")
+
+        r2.refresh_from_db()
+        self.assertEqual("ignored-not-in-package", r2.status)
+
+    @mock.patch("scanpipe.views.CodebaseResourceListView.paginate_by", 1)
+    def test_scanpipe_views_resource_batch_htmx_page_fallback_and_select_across(self):
+        r1 = make_resource_file(self.project1, "a.py", status="scanned")
+        r2 = make_resource_file(self.project1, "b.py", status="scanned")
+        r3 = make_resource_file(self.project1, "c.py", status="other")
+
+        url = reverse("project_resources_action", args=[self.project1.slug])
+        response = self.client.post(
+            url,
+            data={
+                "action": "update_status",
+                "selected_ids": f"{r2.pk}",
+                "status-status": "reviewed",
+                "status-url_query": "status=scanned&page=2",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertContains(response, "a.py")
+
+        response = self.client.post(
+            url,
+            data={
+                "action": "update_status",
+                "selected_ids": f"{r1.pk}",
+                "status-select_across": "on",
+                "status-status": "__custom__",
+                "status-custom_status": "triaged",
+                "status-url_query": "status=scanned",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(200, response.status_code)
+        r1.refresh_from_db()
+        r3.refresh_from_db()
+        self.assertEqual("triaged", r1.status)
+        self.assertEqual("other", r3.status)
+
+    def test_scanpipe_views_resource_batch_export(self):
+        r1 = make_resource_file(self.project1, "selected.py")
+        make_resource_file(self.project1, "unselected.py")
+
+        url = reverse("project_resources_action", args=[self.project1.slug])
+        response = self.client.post(
+            url,
+            data={
+                "action": "export",
+                "selected_ids": f"{r1.pk}",
+                "export-export_format": "json",
+            },
+        )
+        self.assertIsInstance(response, FileResponse)
+        self.assertTrue(response.get("Content-Disposition").startswith("attachment"))
+        json_data = json.loads(b"".join(response.streaming_content).decode("utf-8"))
+        self.assertEqual(["selected.py"], [item["path"] for item in json_data])
+
+        response = self.client.post(
+            url,
+            data={
+                "action": "export",
+                "selected_ids": f"{r1.pk}",
+                "export-export_format": "xlsx",
+            },
+        )
+        self.assertIsInstance(response, FileResponse)
+        workbook = openpyxl.load_workbook(
+            io.BytesIO(b"".join(response.streaming_content)),
+            read_only=True,
+            data_only=True,
+        )
+        self.assertEqual(["RESOURCES"], workbook.sheetnames)
+        rows = list(workbook["RESOURCES"].iter_rows(values_only=True))
+        self.assertEqual(2, len(rows))
+        self.assertEqual("selected.py", rows[1][0])
+
+    def test_scanpipe_views_package_batch_actions(self):
+        p1 = make_package(self.project1, "pkg:pypi/alpha@1.0.0")
+        p2 = make_package(self.project1, "pkg:pypi/beta@2.0.0")
+
+        url = reverse("project_packages_action", args=[self.project1.slug])
+        self.assertEqual(
+            404,
+            self.client.post(
+                url,
+                data={
+                    "action": "update_compliance",
+                    "selected_ids": "not-a-uuid",
+                    "compliance-compliance_alert": "ok",
+                },
+            ).status_code,
+        )
+
+        response = self.client.post(
+            url,
+            data={
+                "action": "update_compliance",
+                "selected_ids": f"{p1.uuid}",
+                "compliance-compliance_alert": "warning",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("closeModals", response.headers.get("HX-Trigger"))
+        p1.refresh_from_db()
+        p2.refresh_from_db()
+        self.assertEqual("warning", p1.compliance_alert)
+        self.assertEqual("", p2.compliance_alert)
+
+        response = self.client.post(
+            url,
+            data={
+                "action": "update_tag",
+                "selected_ids": f"{p1.uuid},{p2.uuid}",
+                "tag-tag": "approved-vendor",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertContains(response, "approved-vendor")
+        p1.refresh_from_db()
+        p2.refresh_from_db()
+        self.assertEqual("approved-vendor", p1.tag)
+        self.assertEqual("approved-vendor", p2.tag)
+
+        response = self.client.post(
+            url,
+            data={
+                "action": "export",
+                "selected_ids": f"{p1.uuid}",
+                "export-export_format": "json",
+            },
+        )
+        json_data = json.loads(b"".join(response.streaming_content).decode("utf-8"))
+        self.assertEqual(["pkg:pypi/alpha@1.0.0"], [item["purl"] for item in json_data])
+
+    def test_scanpipe_views_license_batch_actions(self):
+        l1 = DiscoveredLicense.objects.create(
+            project=self.project1,
+            identifier="mit-1",
+            license_expression="mit",
+            license_expression_spdx="MIT",
+            detection_count=3,
+            needs_review=True,
+        )
+        l2 = DiscoveredLicense.objects.create(
+            project=self.project1,
+            identifier="gpl-2",
+            license_expression="gpl-2.0",
+            license_expression_spdx="GPL-2.0-only",
+            detection_count=1,
+            needs_review=True,
+        )
+
+        url = reverse("project_licenses_action", args=[self.project1.slug])
+        response = self.client.post(
+            url,
+            data={
+                "action": "update_review",
+                "selected_ids": f"{l1.pk}",
+                "review-needs_review": "False",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("closeModals", response.headers.get("HX-Trigger"))
+        l1.refresh_from_db()
+        l2.refresh_from_db()
+        self.assertFalse(l1.needs_review)
+        self.assertTrue(l2.needs_review)
+
+        response = self.client.post(
+            url,
+            data={
+                "action": "export",
+                "selected_ids": f"{l2.pk}",
+                "export-export_format": "xlsx",
+            },
+        )
+        workbook = openpyxl.load_workbook(
+            io.BytesIO(b"".join(response.streaming_content)),
+            read_only=True,
+            data_only=True,
+        )
+        self.assertEqual(["LICENSES"], workbook.sheetnames)
+        rows = list(workbook["LICENSES"].iter_rows(values_only=True))
+        self.assertEqual(2, len(rows))
+        self.assertIn("gpl-2", rows[1])

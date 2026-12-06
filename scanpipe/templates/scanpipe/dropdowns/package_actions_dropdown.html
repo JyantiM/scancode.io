@@ -1,0 +1,37 @@
+<div id="list-actions-dropdown" class="dropdown is-right is-hoverable is-disabled">
+  <div class="dropdown-trigger has-tooltip is-relative" data-title="Select packages first to apply an action" data-tooltip-position="top center">
+    <button class="button is-small" aria-haspopup="true" disabled>
+      <span class="icon has-text-grey">
+        <i class="fa-solid fa-wrench"></i>
+      </span>
+      <span>Actions</span>
+      <span class="icon is-small">
+        <i class="fa-solid fa-angle-down" aria-hidden="true"></i>
+      </span>
+    </button>
+  </div>
+  <div class="dropdown-menu" role="menu">
+    <div class="dropdown-content">
+      <ul>
+        <li>
+          <a href="#" class="dropdown-item modal-button" data-target="modal-packages-compliance" aria-haspopup="true">
+            <i class="fa-solid fa-scale-balanced mr-2"></i>Update compliance
+          </a>
+        </li>
+        <li>
+          <a href="#" class="dropdown-item modal-button" data-target="modal-packages-tag" aria-haspopup="true">
+            <i class="fa-solid fa-tag mr-2"></i>Update tag
+          </a>
+        </li>
+        <li>
+          <hr class="dropdown-divider">
+        </li>
+        <li>
+          <a href="#" class="dropdown-item modal-button" data-target="modal-batch-export" aria-haspopup="true">
+            <i class="fa-solid fa-download mr-2"></i>Export selected
+          </a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</div>

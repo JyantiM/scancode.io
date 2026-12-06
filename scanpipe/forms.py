@@ -27,11 +27,13 @@ from django.core.exceptions import ValidationError
 
 from packageurl import PackageURL
 
+from scanpipe.models import CodebaseResource
 from scanpipe.models import Project
 from scanpipe.models import Run
 from scanpipe.models import WebhookSubscription
 from scanpipe.pipelines import convert_markdown_to_html
 from scanpipe.pipes import fetch
+from scanpipe.pipes import flag
 from scanpipe.policies import load_policies_yaml
 from scanpipe.policies import validate_policies
 
@@ -353,6 +355,122 @@ class ProjectReportForm(BaseProjectActionForm):
         ],
         required=True,
         initial="package",
+        widget=forms.RadioSelect,
+    )
+
+
+RESOURCE_STATUS_CHOICES = [
+    ("reviewed", "reviewed"),
+    ("ignored-not-in-package", "ignored-not-in-package"),
+    (flag.IGNORED_NOT_INTERESTING, flag.IGNORED_NOT_INTERESTING),
+    (flag.REQUIRES_REVIEW, flag.REQUIRES_REVIEW),
+    ("", "Clear status"),
+    ("__custom__", "Custom status..."),
+]
+
+
+class BaseBatchActionForm(forms.Form):
+    select_across = forms.BooleanField(
+        label="",
+        required=False,
+        initial=0,
+        help_text="All records matching current search and filters will be included.",
+    )
+    url_query = forms.CharField(
+        widget=forms.HiddenInput,
+        required=False,
+        help_text="Stores the current URL filters.",
+    )
+
+
+class BatchExportForm(BaseBatchActionForm):
+    prefix = "export"
+    export_format = forms.ChoiceField(
+        label="Choose the export format",
+        choices=[
+            ("xlsx", "XLSX"),
+            ("json", "JSON"),
+        ],
+        required=True,
+        initial="xlsx",
+        widget=forms.RadioSelect,
+    )
+
+
+class ResourceStatusForm(BaseBatchActionForm):
+    prefix = "status"
+    status = forms.CharField(
+        label="Status",
+        max_length=50,
+        required=False,
+        initial="reviewed",
+        widget=forms.Select(choices=RESOURCE_STATUS_CHOICES),
+    )
+    custom_status = forms.CharField(
+        label="Custom status",
+        max_length=50,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "input",
+                "placeholder": "Enter custom status",
+            }
+        ),
+    )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        status = (cleaned_data.get("status") or "").strip()
+        custom_status = (cleaned_data.get("custom_status") or "").strip()
+
+        if status == "__custom__":
+            if not custom_status:
+                self.add_error("custom_status", "Please enter a custom status.")
+            else:
+                cleaned_data["status"] = custom_status
+        else:
+            cleaned_data["status"] = status
+
+        return cleaned_data
+
+
+class PackageComplianceForm(BaseBatchActionForm):
+    prefix = "compliance"
+    compliance_alert = forms.ChoiceField(
+        label="Compliance status",
+        choices=[("", "Clear compliance status")] + CodebaseResource.Compliance.choices,
+        required=False,
+    )
+
+
+class PackageTagForm(BaseBatchActionForm):
+    prefix = "tag"
+    tag = forms.CharField(
+        label="Tag",
+        max_length=50,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "input",
+                "placeholder": "Enter tag (leave blank to clear)",
+            }
+        ),
+    )
+
+    def clean_tag(self):
+        return self.cleaned_data.get("tag", "").strip()
+
+
+class LicenseReviewForm(BaseBatchActionForm):
+    prefix = "review"
+    needs_review = forms.TypedChoiceField(
+        label="Review status",
+        choices=[
+            (False, "Mark as reviewed"),
+            (True, "Flag as needs review"),
+        ],
+        coerce=lambda value: str(value).lower() in ("true", "1"),
+        initial=False,
         widget=forms.RadioSelect,
     )
 

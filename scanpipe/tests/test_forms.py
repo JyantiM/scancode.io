@@ -30,11 +30,16 @@ import requests
 import saneyaml
 
 from scanpipe.forms import AddPipelineForm
+from scanpipe.forms import BatchExportForm
 from scanpipe.forms import EditInputSourceTagForm
 from scanpipe.forms import InputsBaseForm
+from scanpipe.forms import LicenseReviewForm
+from scanpipe.forms import PackageComplianceForm
+from scanpipe.forms import PackageTagForm
 from scanpipe.forms import PipelineRunStepSelectionForm
 from scanpipe.forms import ProjectForm
 from scanpipe.forms import ProjectSettingsForm
+from scanpipe.forms import ResourceStatusForm
 from scanpipe.forms import WebhookSubscriptionForm
 from scanpipe.models import Project
 from scanpipe.models import Run
@@ -406,3 +411,53 @@ class ScanPipeFormsTest(TestCase):
         self.assertTrue(form.is_valid())
         webhook = form.save(project=self.project1)
         self.assertEqual("https://example.com/hook", webhook.target_url)
+
+    def test_scanpipe_forms_resource_status_form(self):
+        form = ResourceStatusForm(data={"status-status": "reviewed"})
+        self.assertTrue(form.is_valid())
+        self.assertEqual("reviewed", form.cleaned_data["status"])
+
+        form = ResourceStatusForm(data={"status-status": ""})
+        self.assertTrue(form.is_valid())
+        self.assertEqual("", form.cleaned_data["status"])
+
+        form = ResourceStatusForm(data={"status-status": "__custom__"})
+        self.assertFalse(form.is_valid())
+        self.assertIn("custom_status", form.errors)
+
+        form = ResourceStatusForm(
+            data={
+                "status-status": "__custom__",
+                "status-custom_status": "  custom-triaged  ",
+            }
+        )
+        self.assertTrue(form.is_valid())
+        self.assertEqual("custom-triaged", form.cleaned_data["status"])
+
+    def test_scanpipe_forms_package_batch_forms(self):
+        form = PackageComplianceForm(data={"compliance-compliance_alert": "ok"})
+        self.assertTrue(form.is_valid())
+        self.assertEqual("ok", form.cleaned_data["compliance_alert"])
+
+        form = PackageComplianceForm(data={"compliance-compliance_alert": "invalid"})
+        self.assertFalse(form.is_valid())
+
+        form = PackageTagForm(data={"tag-tag": "  reviewed-pkg  "})
+        self.assertTrue(form.is_valid())
+        self.assertEqual("reviewed-pkg", form.cleaned_data["tag"])
+
+    def test_scanpipe_forms_license_review_and_export_forms(self):
+        form = LicenseReviewForm(data={"review-needs_review": "False"})
+        self.assertTrue(form.is_valid())
+        self.assertFalse(form.cleaned_data["needs_review"])
+
+        form = LicenseReviewForm(data={"review-needs_review": "True"})
+        self.assertTrue(form.is_valid())
+        self.assertTrue(form.cleaned_data["needs_review"])
+
+        form = BatchExportForm(data={"export-export_format": "json"})
+        self.assertTrue(form.is_valid())
+        self.assertEqual("json", form.cleaned_data["export_format"])
+
+        form = BatchExportForm(data={"export-export_format": "xml"})
+        self.assertFalse(form.is_valid())

@@ -1,0 +1,13 @@
+{% load humanize %}
+{% if page_obj.paginator.num_pages > 1 %}
+  <div class="show-on-all-checked">
+    <hr>
+    <div class="field include-all-field">
+      <label class="checkbox" for="{{ form.select_across.id_for_label }}">
+        <input type="checkbox" class="select-across-checkbox" name="{{ form.select_across.html_name }}" id="{{ form.select_across.id_for_label }}">
+        Include all {{ paginator.count|intcomma }} {{ object_label }}
+      </label>
+      <p class="help">{{ form.select_across.help_text }}</p>
+    </div>
+  </div>
+{% endif %}

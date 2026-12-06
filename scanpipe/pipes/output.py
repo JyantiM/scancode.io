@@ -345,6 +345,7 @@ model_name_to_worksheet_name = {
     "codebaserelation": "RELATIONS",
     "projectmessage": "MESSAGES",
     "todo": "TODOS",
+    "discoveredlicense": "LICENSES",
 }
 
 model_name_to_object_type = {

@@ -1,0 +1,35 @@
+<div class="modal" id="modal-licenses-review">
+  <div class="modal-background"></div>
+  <div class="modal-card">
+    <header class="modal-card-head">
+      <p class="modal-card-title">Update review status for selected license detections</p>
+      <button class="delete" aria-label="close"></button>
+    </header>
+    <form
+      action="{% url 'project_licenses_action' project.slug %}"
+      method="post"
+      id="licenses-review-form"
+      hx-post="{% url 'project_licenses_action' project.slug %}"
+      hx-target="#list-table-container"
+      hx-swap="outerHTML"
+    >{% csrf_token %}
+      <section class="modal-card-body">
+        <div class="field">
+          <label class="label">{{ review_form.needs_review.label }}</label>
+          <div class="control">
+            {{ review_form.needs_review }}
+          </div>
+        </div>
+        {% include "scanpipe/modals/includes/select_across_field.html" with form=review_form object_label="license detections" %}
+      </section>
+      <input type="hidden" name="{{ review_form.url_query.html_name }}" value="{{ request.GET.urlencode }}">
+      <input type="hidden" name="action" value="update_review">
+      <footer class="modal-card-foot is-justify-content-flex-end">
+        <div class="buttons">
+          <button class="button has-text-weight-semibold" type="reset">Cancel</button>
+          <button class="button is-link is-no-close" type="button" data-action-trigger="licenses-review">Apply</button>
+        </div>
+      </footer>
+    </form>
+  </div>
+</div>

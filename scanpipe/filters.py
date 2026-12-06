@@ -55,6 +55,12 @@ ANY_VAR = "_ANY_"
 OTHER_VAR = "_OTHER_"
 
 
+class PermissiveChoiceField(django_filters.fields.ChoiceField):
+    def valid_value(self, value):
+        """Accept values that no longer exist in the filtered queryset."""
+        return True
+
+
 class ModelFieldValuesFilter(django_filters.ChoiceFilter):
     """
     A filter that provides dynamic choices for a specified model field.
@@ -62,6 +68,8 @@ class ModelFieldValuesFilter(django_filters.ChoiceFilter):
     This filter dynamically generates its choices based on the unique values
     of a specified CharField in the model's queryset.
     """
+
+    field_class = PermissiveChoiceField
 
     def __init__(self, include_empty=False, include_any=False, *args, **kwargs):
         self.include_empty = include_empty

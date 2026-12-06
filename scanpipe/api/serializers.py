@@ -499,6 +499,8 @@ class DiscoveredLicenseSerializer(serializers.ModelSerializer):
             "identifier",
             "license_expression",
             "license_expression_spdx",
+            "is_license_clue",
+            "needs_review",
             "compliance_alert",
         ]
 

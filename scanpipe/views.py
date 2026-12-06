@@ -20,6 +20,7 @@
 # ScanCode.io is a free software code scanning tool from nexB Inc. and others.
 # Visit https://github.com/aboutcode-org/scancode.io for support and download.
 
+import copy
 import difflib
 import io
 import json
@@ -82,7 +83,11 @@ from scanpipe.forms import AddInputsForm
 from scanpipe.forms import AddLabelsForm
 from scanpipe.forms import AddPipelineForm
 from scanpipe.forms import BaseProjectActionForm
+from scanpipe.forms import BatchExportForm
 from scanpipe.forms import EditInputSourceTagForm
+from scanpipe.forms import LicenseReviewForm
+from scanpipe.forms import PackageComplianceForm
+from scanpipe.forms import PackageTagForm
 from scanpipe.forms import PipelineRunStepSelectionForm
 from scanpipe.forms import ProjectArchiveForm
 from scanpipe.forms import ProjectCloneForm
@@ -91,6 +96,7 @@ from scanpipe.forms import ProjectOutputDownloadForm
 from scanpipe.forms import ProjectReportForm
 from scanpipe.forms import ProjectResetForm
 from scanpipe.forms import ProjectSettingsForm
+from scanpipe.forms import ResourceStatusForm
 from scanpipe.forms import WebhookSubscriptionForm
 from scanpipe.models import CodebaseRelation
 from scanpipe.models import CodebaseResource
@@ -475,6 +481,46 @@ class TableColumnsMixin:
         return context
 
 
+def export_queryset_to_xlsx_response(queryset, filename):
+    """Build and return an XLSX attachment response for a given QuerySet."""
+    output_file = io.BytesIO()
+    with xlsxwriter.Workbook(output_file) as workbook:
+        output.queryset_to_xlsx_worksheet(
+            queryset,
+            workbook,
+            exclude_fields=output.XLSX_EXCLUDE_FIELDS,
+        )
+
+    output_file.seek(0)
+    return FileResponse(
+        output_file,
+        as_attachment=True,
+        filename=filename,
+    )
+
+
+def export_queryset_to_json_response(queryset, filename, inline_max_size=None):
+    """Build and return a JSON FileResponse for a given QuerySet."""
+    from scanpipe.api.serializers import get_model_serializer
+
+    serializer_class = get_model_serializer(queryset.model)
+    serializer = serializer_class(queryset, many=True)
+    serialized_data = json.dumps(serializer.data, indent=2, cls=DjangoJSONEncoder)
+
+    encoded_data = serialized_data.encode("utf-8")
+    output_file = io.BytesIO(encoded_data)
+    as_attachment = (
+        True if inline_max_size is None else len(encoded_data) > inline_max_size
+    )
+
+    return FileResponse(
+        output_file,
+        as_attachment=as_attachment,
+        filename=filename,
+        content_type="application/json",
+    )
+
+
 class ExportXLSXMixin:
     """
     Add the ability to export the current filtered QuerySet of a `FilterView` into
@@ -490,19 +536,8 @@ class ExportXLSXMixin:
         return f"{self.project.name}_{self.model._meta.model_name}.xlsx"
 
     def export_xlsx_file_response(self):
-        output_file = io.BytesIO()
-        queryset = self.get_export_xlsx_queryset()
-        with xlsxwriter.Workbook(output_file) as workbook:
-            output.queryset_to_xlsx_worksheet(
-                queryset,
-                workbook,
-                exclude_fields=output.XLSX_EXCLUDE_FIELDS,
-            )
-
-        output_file.seek(0)
-        return FileResponse(
-            output_file,
-            as_attachment=True,
+        return export_queryset_to_xlsx_response(
+            queryset=self.get_export_xlsx_queryset(),
             filename=self.get_export_xlsx_filename(),
         )
 
@@ -539,22 +574,10 @@ class ExportJSONMixin:
         return f"{self.project.name}_{self.model._meta.model_name}.json"
 
     def export_json_file_response(self):
-        from scanpipe.api.serializers import get_model_serializer
-
-        queryset = self.get_export_json_queryset()
-        serializer_class = get_model_serializer(queryset.model)
-        serializer = serializer_class(queryset, many=True)
-        serialized_data = json.dumps(serializer.data, indent=2, cls=DjangoJSONEncoder)
-
-        encoded_data = serialized_data.encode("utf-8")
-        output_file = io.BytesIO(encoded_data)
-        is_too_large = len(encoded_data) > scanpipe_settings.INLINE_DOWNLOAD_MAX_SIZE
-
-        return FileResponse(
-            output_file,
-            as_attachment=is_too_large,
+        return export_queryset_to_json_response(
+            queryset=self.get_export_json_queryset(),
             filename=self.get_export_json_filename(),
-            content_type="application/json",
+            inline_max_size=scanpipe_settings.INLINE_DOWNLOAD_MAX_SIZE,
         )
 
     def get_context_data(self, **kwargs):
@@ -1769,6 +1792,12 @@ class CodebaseResourceListView(
             .order_by("path")
         )
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["status_form"] = ResourceStatusForm()
+        context["export_form"] = BatchExportForm()
+        return context
+
 
 class DiscoveredPackageListView(
     ConditionalLoginRequired,
@@ -1815,6 +1844,7 @@ class DiscoveredPackageListView(
                 "package_uid",
                 *PACKAGE_URL_FIELDS,
                 "project",
+                "tag",
                 "primary_language",
                 "declared_license_expression",
                 "compliance_alert",
@@ -1824,6 +1854,13 @@ class DiscoveredPackageListView(
             .with_resources_count()
             .order_by_package_url()
         )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["compliance_form"] = PackageComplianceForm()
+        context["tag_form"] = PackageTagForm()
+        context["export_form"] = BatchExportForm()
+        return context
 
 
 class DiscoveredDependencyListView(
@@ -1902,6 +1939,7 @@ class DiscoveredLicenseListView(
     ProjectRelatedViewMixin,
     TableColumnsMixin,
     ExportXLSXMixin,
+    ExportJSONMixin,
     PaginatedFilterView,
 ):
     model = DiscoveredLicense
@@ -1932,9 +1970,12 @@ class DiscoveredLicenseListView(
             super()
             .get_queryset()
             .only(
+                "identifier",
                 "detection_count",
                 "license_expression",
                 "license_expression_spdx",
+                "is_license_clue",
+                "needs_review",
                 "compliance_alert",
             )
             .order_by_count_and_expression()
@@ -1945,7 +1986,240 @@ class DiscoveredLicenseListView(
         context["display_compliance_alert"] = (
             self.get_project().license_policies_enabled
         )
+        context["review_form"] = LicenseReviewForm()
+        context["export_form"] = BatchExportForm()
         return context
+
+
+@method_decorator(require_POST, name="dispatch")
+class BaseProjectItemActionView(
+    ConditionalLoginRequired,
+    ProjectRelatedViewMixin,
+    generic.View,
+):
+    """Base view for batch triage and export actions on project finding lists."""
+
+    model = None
+    filterset_class = None
+    list_view_class = None
+    table_template_name = None
+    list_url_name = None
+    lookup_field = "pk"
+    allowed_actions = []
+    action_to_form_class = {}
+
+    def post(self, request, *args, **kwargs):
+        self.project = self.get_project()
+
+        action = request.POST.get("action")
+        if action not in self.allowed_actions:
+            raise Http404
+
+        action_form = self.get_action_form(action)
+        selected_ids = [
+            item_id
+            for item_id in request.POST.get("selected_ids", "").split(",")
+            if item_id
+        ]
+        queryset = self.get_selected_queryset(selected_ids, action_form)
+
+        if action == "export":
+            return self.export_response(queryset, action_form)
+
+        updated_count = self.perform_action(queryset, action, action_form)
+        if updated_count:
+            messages.success(request, self.get_success_message(action, updated_count))
+
+        if request.htmx:
+            return self.render_htmx_response(action_form)
+
+        return HttpResponseRedirect(self.get_success_url(action_form))
+
+    def get_action_form(self, action):
+        """Return the validated form instance for the given ``action``."""
+        form_class = self.action_to_form_class.get(action)
+        if not form_class:
+            raise Http404
+
+        action_form = form_class(self.request.POST)
+        if not action_form.is_valid():
+            raise Http404
+
+        return action_form
+
+    def get_selected_queryset(self, selected_ids=None, action_form=None):
+        """Return the project-scoped QuerySet matching the user selection."""
+        base_qs = self.model.objects.project(self.project)
+
+        if action_form and action_form.cleaned_data.get("select_across"):
+            url_query = action_form.cleaned_data.get("url_query", "")
+            filterset = self.filterset_class(
+                data=QueryDict(url_query),
+                queryset=base_qs,
+            )
+            if filterset.is_valid():
+                return filterset.qs
+
+        if selected_ids:
+            try:
+                return base_qs.filter(**{f"{self.lookup_field}__in": selected_ids})
+            except (ValueError, ValidationError):
+                raise Http404
+
+        raise Http404
+
+    def prepare_export_queryset(self, queryset):
+        """Prepare the selected QuerySet for serialization or XLSX export."""
+        return queryset
+
+    def export_response(self, queryset, action_form):
+        """Generate an XLSX or JSON download response for selected records."""
+        queryset = self.prepare_export_queryset(queryset)
+        export_format = action_form.cleaned_data["export_format"]
+        model_name = self.model._meta.model_name
+        filename = f"{self.project.name}_{model_name}_selected.{export_format}"
+
+        if export_format == "xlsx":
+            return export_queryset_to_xlsx_response(queryset, filename)
+
+        if export_format == "json":
+            return export_queryset_to_json_response(queryset, filename)
+
+        raise Http404
+
+    def perform_action(self, queryset, action, action_form):
+        """Apply the batch update action and return the number of updated rows."""
+        raise NotImplementedError
+
+    def get_success_message(self, action, count):
+        """Return the feedback message after updating ``count`` records."""
+        label = (
+            self.model._meta.verbose_name
+            if count == 1
+            else self.model._meta.verbose_name_plural
+        )
+        return f"{count} {label} updated."
+
+    def get_success_url(self, action_form):
+        """Return the redirect URL preserving active list filters."""
+        url = reverse(self.list_url_name, args=[self.project.slug])
+        url_query = action_form.cleaned_data.get("url_query", "")
+        if url_query:
+            return f"{url}?{url_query}"
+        return url
+
+    def build_list_request(self, url_query):
+        """Create a GET request carrying the active filter query string."""
+        list_request = copy.copy(self.request)
+        list_request.method = "GET"
+        list_request.GET = QueryDict(url_query)
+        return list_request
+
+    def _populate_list_view(self, list_request):
+        list_view = self.list_view_class()
+        list_view.setup(list_request, **self.kwargs)
+        list_view.object_list = list_view.get_queryset()
+        filterset_class = list_view.get_filterset_class()
+        list_view.filterset = list_view.get_filterset(filterset_class)
+        list_view.object_list = list_view.filterset.qs
+        return list_view.get_context_data()
+
+    def get_list_context(self, list_request):
+        """Compute list view context for the HTMX table swap."""
+        try:
+            return self._populate_list_view(list_request)
+        except Http404:
+            # Fall back to page 1 when updates shrink the filtered result set.
+            query_dict = list_request.GET.copy()
+            query_dict.pop(PAGE_VAR, None)
+            list_request.GET = query_dict
+            return self._populate_list_view(list_request)
+
+    def render_htmx_response(self, action_form):
+        """Render the updated table partial with OOB header and messages."""
+        url_query = action_form.cleaned_data.get("url_query", "")
+        list_request = self.build_list_request(url_query)
+        context = self.get_list_context(list_request)
+        context["table_template_name"] = self.table_template_name
+
+        response = render(
+            list_request,
+            "scanpipe/includes/htmx_batch_update_response.html",
+            context,
+        )
+        response["HX-Trigger"] = "closeModals"
+        return response
+
+
+class CodebaseResourceActionView(BaseProjectItemActionView):
+    model = CodebaseResource
+    filterset_class = ResourceFilterSet
+    list_view_class = CodebaseResourceListView
+    table_template_name = "scanpipe/tables/resource_list_table.html"
+    list_url_name = "project_resources"
+    allowed_actions = ["update_status", "export"]
+    action_to_form_class = {
+        "update_status": ResourceStatusForm,
+        "export": BatchExportForm,
+    }
+
+    def prepare_export_queryset(self, queryset):
+        return queryset.prefetch_for_serializer().order_by("path")
+
+    def perform_action(self, queryset, action, action_form):
+        if action == "update_status":
+            status = action_form.cleaned_data["status"]
+            return queryset.update(status=status)
+        raise Http404
+
+
+class DiscoveredPackageActionView(BaseProjectItemActionView):
+    model = DiscoveredPackage
+    filterset_class = PackageFilterSet
+    list_view_class = DiscoveredPackageListView
+    table_template_name = "scanpipe/tables/package_list_table.html"
+    list_url_name = "project_packages"
+    lookup_field = "uuid"
+    allowed_actions = ["update_compliance", "update_tag", "export"]
+    action_to_form_class = {
+        "update_compliance": PackageComplianceForm,
+        "update_tag": PackageTagForm,
+        "export": BatchExportForm,
+    }
+
+    def prepare_export_queryset(self, queryset):
+        return queryset.order_by_package_url()
+
+    def perform_action(self, queryset, action, action_form):
+        if action == "update_compliance":
+            compliance_alert = action_form.cleaned_data["compliance_alert"]
+            return queryset.update(compliance_alert=compliance_alert)
+        if action == "update_tag":
+            tag = action_form.cleaned_data["tag"]
+            return queryset.update(tag=tag)
+        raise Http404
+
+
+class DiscoveredLicenseActionView(BaseProjectItemActionView):
+    model = DiscoveredLicense
+    filterset_class = LicenseFilterSet
+    list_view_class = DiscoveredLicenseListView
+    table_template_name = "scanpipe/tables/license_detection_list_table.html"
+    list_url_name = "project_licenses"
+    allowed_actions = ["update_review", "export"]
+    action_to_form_class = {
+        "update_review": LicenseReviewForm,
+        "export": BatchExportForm,
+    }
+
+    def prepare_export_queryset(self, queryset):
+        return queryset.order_by_count_and_expression()
+
+    def perform_action(self, queryset, action, action_form):
+        if action == "update_review":
+            needs_review = action_form.cleaned_data["needs_review"]
+            return queryset.update(needs_review=needs_review)
+        raise Http404
 
 
 class ProjectMessageListView(

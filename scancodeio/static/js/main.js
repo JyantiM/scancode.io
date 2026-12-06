@@ -240,7 +240,10 @@ function setupSelectCheckbox() {
   const actionDropdown = document.getElementById("list-actions-dropdown");
   const dropdownButton = document.querySelector("#list-actions-dropdown button");
   const dropdownTrigger = document.querySelector("#list-actions-dropdown .dropdown-trigger");
-  const dropdownTriggerTooltip = dropdownTrigger?.getAttribute("data-title");
+  if (dropdownTrigger && !dropdownTrigger.dataset.defaultTitle) {
+    dropdownTrigger.dataset.defaultTitle = dropdownTrigger.getAttribute("data-title") || "";
+  }
+  const dropdownTriggerTooltip = dropdownTrigger?.dataset.defaultTitle;
 
   // Check if selectAllCheckbox or actionDropdown does not exist before proceeding
   if (!selectAllCheckbox || !actionDropdown) return;
@@ -260,6 +263,8 @@ function setupSelectCheckbox() {
       if (dropdownTriggerTooltip) dropdownTrigger.setAttribute("data-title", dropdownTriggerTooltip);
     }
   }
+
+  updateButtonAndDropdownState();
 
   // Add a click event listener to the "Select All" checkbox
   selectAllCheckbox.addEventListener("click", function () {
@@ -300,6 +305,65 @@ function setupSelectCheckbox() {
     });
   });
 
+}
+
+function setupBatchActions() {
+  const actionButtons = document.querySelectorAll("[data-action-trigger]");
+  actionButtons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      const actionTrigger = button.getAttribute("data-action-trigger");
+      const selectedCheckboxes = getSelectedCheckboxes();
+      if (selectedCheckboxes.length === 0) return;
+
+      const form = document.getElementById(`${actionTrigger}-form`);
+      if (!form || !form.reportValidity()) return;
+
+      let selectedInput = form.querySelector('input[name="selected_ids"]');
+      if (!selectedInput) {
+        selectedInput = document.createElement("input");
+        selectedInput.type = "hidden";
+        selectedInput.name = "selected_ids";
+        form.appendChild(selectedInput);
+      }
+      selectedInput.value = selectedCheckboxes
+        .map((checkbox) => checkbox.value)
+        .join(",");
+
+      if (form.hasAttribute("hx-post")) {
+        htmx.trigger(form, "submit");
+      } else {
+        form.submit();
+      }
+    });
+  });
+
+  document.addEventListener("openModal", function () {
+    const selectAllCheckbox = document.getElementById("select-all");
+    if (!selectAllCheckbox) return;
+
+    const elementsForAllRowsChecked = getAll(".show-on-all-checked");
+    const displayValue = selectAllCheckbox.checked ? "block" : "none";
+    elementsForAllRowsChecked.forEach((field) => {
+      field.style.display = displayValue;
+    });
+
+    getAll(".select-across-checkbox").forEach((checkbox) => {
+      checkbox.checked = false;
+    });
+  });
+
+  const statusSelect = document.getElementById("id_status-status");
+  const customStatusField = document.getElementById("custom-status-field");
+  const customStatusInput = document.getElementById("id_status-custom_status");
+  if (statusSelect && customStatusField && customStatusInput) {
+    const syncCustomStatusField = () => {
+      const isCustom = statusSelect.value === "__custom__";
+      customStatusField.classList.toggle("is-hidden", !isCustom);
+      customStatusInput.required = isCustom;
+    };
+    statusSelect.addEventListener("change", syncCustomStatusField);
+    syncCustomStatusField();
+  }
 }
 
 // Function to return currently selected checkboxes
@@ -393,6 +457,7 @@ function displayFormUploadProgress($form, $progress, $form_errors, update_title=
 
 class PaginationNavigator {
   constructor(containerSelector) {
+    this.containerSelector = containerSelector;
     this.container = document.querySelector(containerSelector);
 
     // Ensure the container exists before attaching listeners
@@ -400,9 +465,6 @@ class PaginationNavigator {
       console.warn(`PaginationNavigator: No container found for selector "${containerSelector}"`);
       return;
     }
-
-    this.previousPageLink = this.container.querySelector("a.previous-page");
-    this.nextPageLink = this.container.querySelector("a.next-page");
 
     this.attachKeyListener();
   }
@@ -414,14 +476,19 @@ class PaginationNavigator {
 
   attachKeyListener() {
     document.addEventListener("keydown", (e) => {
-      if (e.keyCode === 37 && !this.anyInputHasFocus() && this.previousPageLink) {
+      const container = document.querySelector(this.containerSelector);
+      if (!container) return;
+
+      const previousPageLink = container.querySelector("a.previous-page");
+      const nextPageLink = container.querySelector("a.next-page");
+      if (e.keyCode === 37 && !this.anyInputHasFocus() && previousPageLink) {
         // Left Arrow key for previous page
         e.preventDefault();
-        window.location.href = this.previousPageLink.href;
-      } else if (e.keyCode === 39 && !this.anyInputHasFocus() && this.nextPageLink) {
+        window.location.href = previousPageLink.href;
+      } else if (e.keyCode === 39 && !this.anyInputHasFocus() && nextPageLink) {
         // Right Arrow key for next page
         e.preventDefault();
-        window.location.href = this.nextPageLink.href;
+        window.location.href = nextPageLink.href;
       }
     });
   }
@@ -520,6 +587,7 @@ document.addEventListener('DOMContentLoaded', function () {
   setupTextarea();
   setupHighlightControls();
   setupSelectCheckbox();
+  setupBatchActions();
   enableTooltips();
   enableCopyToClipboard(".copy-to-clipboard");
 
@@ -576,9 +644,12 @@ document.addEventListener('DOMContentLoaded', function () {
 document.body.addEventListener("htmx:afterSwap", function(evt) {
   // Call the following functions after a HTMX swap is done.
   setupTabs();
+  setupSelectCheckbox();
   enableCopyToClipboard(".copy-to-clipboard");
   enableTooltips();
 });
+
+document.body.addEventListener("closeModals", closeModals);
 
 // Toasts (requires bulma-toast.js)
 
